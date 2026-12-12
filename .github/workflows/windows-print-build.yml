@@ -1,5 +1,7 @@
-# Builds a portable Windows x64 VectorCraft with the print options (Media Type, Print Quality, Color Mode, missing-font
-# check, settings per paper) and publishes it as the `windows-print-build` release of this repository.
+# Builds VectorCraft for Windows x64 with the print options (Media Type, Print Quality, Color Mode, missing-font
+# check, settings per paper) through packaging/windows/package.ps1, and publishes its installer (.msi) and
+# portable zip as the `windows-print-build` release of this repository. Unsigned: sign.ps1 skips signing
+# without the signing secrets.
 name: Windows print build
 
 on:
@@ -18,22 +20,21 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - name: Rust toolchain (rust-toolchain.toml)
         run: rustup show
-      - name: Build
-        env:
-          # Static CRT, as packaging/windows/package.ps1 builds: no Visual C++ redistributable needed.
-          RUSTFLAGS: -C target-feature=+crt-static
-        run: cargo build --release --locked -p vectorcraft --target x86_64-pc-windows-msvc
-      - name: Portable zip
-        shell: pwsh
+      - name: WiX v5
         run: |
-          New-Item -ItemType Directory -Force dist/VectorCraft | Out-Null
-          Copy-Item target/x86_64-pc-windows-msvc/release/vectorcraft.exe dist/VectorCraft/
-          Copy-Item packaging/windows/portable.txt dist/VectorCraft/
-          Compress-Archive -Path dist/VectorCraft -DestinationPath dist/vectorcraft-windows-x64-portable.zip -Force
+          dotnet tool install --global wix --version 5.0.2
+          wix extension add -g WixToolset.UI.wixext/5.0.2 WixToolset.Util.wixext/5.0.2
+      - name: Build and package
+        shell: pwsh
+        env:
+          DIST: ${{ github.workspace }}\dist
+        run: pwsh packaging/windows/package.ps1 -Arch x64
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: vectorcraft-windows-x64-portable
-          path: dist/vectorcraft-windows-x64-portable.zip
+          name: vectorcraft-windows-x64
+          path: |
+            dist/*.msi
+            dist/*.zip
       - name: Publish the release
         shell: pwsh
         env:
@@ -43,6 +44,12 @@ jobs:
           if ($LASTEXITCODE -ne 0) {
             gh release create windows-print-build --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --prerelease `
               --title "VectorCraft for Windows (print options)" `
-              --notes "Portable Windows x64 build with Media Type, Print Quality, Color Mode, the missing-font check and print settings per paper. Unzip and run vectorcraft.exe."
+              --notes "Windows x64 build with Media Type, Print Quality, Color Mode, the missing-font check and print settings per paper. The .msi installs it with Start menu and desktop shortcuts; the portable zip runs without installing."
           }
-          gh release upload windows-print-build dist/vectorcraft-windows-x64-portable.zip --repo $env:GITHUB_REPOSITORY --clobber
+          # Only this build's files: the zip of the earlier, hand-made build had another name.
+          gh release view windows-print-build --repo $env:GITHUB_REPOSITORY --json assets --jq '.assets[].name' | ForEach-Object {
+            gh release delete-asset windows-print-build $_ --repo $env:GITHUB_REPOSITORY --yes
+          }
+          Get-ChildItem dist -File | Where-Object { $_.Extension -in '.msi', '.zip' } | ForEach-Object {
+            gh release upload windows-print-build $_.FullName --repo $env:GITHUB_REPOSITORY --clobber
+          }
