@@ -54,4 +54,14 @@
     <glob pattern="*.hgl"/>
     <glob pattern="*.hpg"/>
   </mime-type>
+  <!-- shared-mime-info has a type for .cdr drawings but none for their templates or for
+       exchange files. -->
+  <mime-type type="application/x-cdr-template">
+    <comment>CDR drawing template</comment>
+    <glob pattern="*.cdt"/>
+  </mime-type>
+  <mime-type type="image/x-cmx">
+    <comment>CMX exchange file</comment>
+    <glob pattern="*.cmx"/>
+  </mime-type>
 </mime-info>

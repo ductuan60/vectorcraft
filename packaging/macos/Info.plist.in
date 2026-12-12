@@ -131,6 +131,18 @@
       <key>LSHandlerRank</key><string>Alternate</string>
     </dict>
     <dict>
+      <key>CFBundleTypeName</key><string>CDR Drawing</string>
+      <key>CFBundleTypeExtensions</key><array><string>cdr</string><string>cdt</string></array>
+      <key>CFBundleTypeRole</key><string>Viewer</string>
+      <key>LSHandlerRank</key><string>Alternate</string>
+    </dict>
+    <dict>
+      <key>CFBundleTypeName</key><string>CMX</string>
+      <key>CFBundleTypeExtensions</key><array><string>cmx</string></array>
+      <key>CFBundleTypeRole</key><string>Editor</string>
+      <key>LSHandlerRank</key><string>Alternate</string>
+    </dict>
+    <dict>
       <key>CFBundleTypeName</key><string>DWG</string>
       <key>CFBundleTypeExtensions</key><array><string>dwg</string><string>dws</string><string>dwt</string></array>
       <key>CFBundleTypeRole</key><string>Viewer</string>

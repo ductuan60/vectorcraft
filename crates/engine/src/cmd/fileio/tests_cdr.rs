@@ -244,7 +244,7 @@ fn detection_by_content_place_and_template() {
     for ext in ["cdr", "cdt"] {
         let f = format(ext).unwrap();
         assert!(f.read && !f.write);
-        assert!(OPEN_EXTS.contains(&ext) && PLACE_EXTS.contains(&ext) && UNASSOCIATED_EXTS.contains(&ext), "{ext}");
+        assert!(OPEN_EXTS.contains(&ext) && PLACE_EXTS.contains(&ext) && !UNASSOCIATED_EXTS.contains(&ext), "{ext}");
         assert!(!SAVE_FORMATS.contains(&ext));
     }
 }

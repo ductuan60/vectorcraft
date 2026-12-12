@@ -219,6 +219,9 @@ const LINUX_TYPES: &[(&str, &str)] = &[
     ("plt", "application/x-hpgl-plot"),
     ("hgl", "application/x-hpgl-plot"),
     ("hpg", "application/x-hpgl-plot"),
+    ("cdr", "application/vnd.corel-draw"), // brand-ok: shared-mime-info's type
+    ("cdt", "application/x-cdr-template"),
+    ("cmx", "image/x-cmx"),
 ];
 
 /// The types in `LINUX_TYPES` that shared-mime-info defines. The MIME package declares every
@@ -240,6 +243,7 @@ const LINUX_SHARED_TYPES: &[&str] = &[
     "image/x-eps",
     "image/vnd.dwg",
     "application/vnd.hp-hpgl",
+    "application/vnd.corel-draw", // brand-ok: shared-mime-info's type
 ];
 
 /// Extensions in `LINUX_TYPES` whose type the MIME package matches by file content and not by a

@@ -62,7 +62,7 @@ fn detection_by_content_and_place() {
     assert!(s.doc().unwrap().doc.layers.iter().any(|l| !l.children().unwrap().is_empty()));
     let f = format("cmx").unwrap();
     assert!(f.read && f.write);
-    assert!(OPEN_EXTS.contains(&"cmx") && PLACE_EXTS.contains(&"cmx") && UNASSOCIATED_EXTS.contains(&"cmx"));
+    assert!(OPEN_EXTS.contains(&"cmx") && PLACE_EXTS.contains(&"cmx") && !UNASSOCIATED_EXTS.contains(&"cmx"));
     assert!(!SAVE_FORMATS.contains(&"cmx"));
 }
 
