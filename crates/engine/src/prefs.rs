@@ -452,6 +452,10 @@ pub struct Prefs {
     /// Not a Preferences dialog field.
     #[serde(skip_serializing_if = "serde_json::Map::is_empty")]
     pub last_print_paper: serde_json::Map<String, serde_json::Value>,
+    /// The print settings kept for each paper (`print.setup` with `rememberPerPaper`), by paper key
+    /// (`cmd::print::paper_key`): the Print dialog loads them when that paper is chosen. Not a Preferences dialog field.
+    #[serde(skip_serializing_if = "serde_json::Map::is_empty")]
+    pub print_paper_settings: serde_json::Map<String, serde_json::Value>,
     /// Constrain Width and Height Proportions: the link between W and H in the Transform panel,
     /// the Properties panel and the Control bar (their size fields pass `proportional` to
     /// `object.setBounds`), and in the Pattern Options panel (to `pattern.options`).
@@ -779,6 +783,7 @@ impl Default for Prefs {
             web_export_settings: None,
             print_presets: vec![],
             last_print_paper: serde_json::Map::new(),
+            print_paper_settings: serde_json::Map::new(),
             constrain_proportions: false,
             single_corner_radius: true,
             transform_panel_patterns: "default".to_string(),

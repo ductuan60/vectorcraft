@@ -32,6 +32,9 @@ pub struct PrintJob<'a> {
     /// Send the PDF to the printer's own PDF interpreter over its RAW TCP port instead of
     /// spooling it through the platform driver (Windows).
     pub direct_pdf: bool,
+    /// IPP job attributes the queue is asked for besides the paper (`media-type`, `print-quality`,
+    /// `print-color-mode`: the print settings' `device`); empty leaves them to the printer.
+    pub options: &'a [(String, String)],
 }
 
 /// Submission callable from the desktop background worker.
@@ -48,6 +51,11 @@ pub trait PrintService {
     fn print(&mut self, job: &PrintJob) -> Result<String, String>;
     /// Whether the service applies the job's paper keyword when printing through the driver.
     fn applies_paper(&self) -> bool {
+        false
+    }
+    /// Whether the service passes the job option `key` of [`PrintJob::options`] (`media-type`, `print-quality`,
+    /// `print-color-mode`) to the print queue.
+    fn applies_option(&self, _key: &str) -> bool {
         false
     }
     /// Desktop services can submit on the existing background worker; browser services stay
@@ -521,7 +529,7 @@ pub(crate) fn send_script_prints(app: &mut VectorcraftApp, jobs: Vec<PreparedPri
 fn send_each(submit: &mut dyn FnMut(&PrintJob<'_>) -> Result<String, String>, jobs: &[PreparedPrint]) -> Result<Vec<String>, String> {
     let mut notes = Vec::new();
     for (sent, job) in jobs.iter().enumerate() {
-        match submit(&PrintJob { printer: Some(&job.printer), title: &job.title, pdf: &job.pdf, paper: None, direct_pdf: false }) {
+        match submit(&PrintJob { printer: Some(&job.printer), title: &job.title, pdf: &job.pdf, paper: None, direct_pdf: false, options: &[] }) {
             Ok(note) => notes.push(note),
             Err(e) if sent == 0 => return Err(e),
             Err(e) => return Err(format!("{e} ({sent} of {} print jobs were sent)", jobs.len())),
@@ -576,6 +584,12 @@ pub fn run(app: &mut VectorcraftApp, p: &Value) -> Result<Value, String> {
             q["path"] = json!(path);
         }
         return io::run_to_file(app, "file.print", if postscript { "ps" } else { "pdf" }, q, move |app, path, mut v| {
+            if !device_options(&mut v).is_empty() {
+                let note = "the paper type, quality and colour mode go to a printer: the file leaves them out";
+                if let Some(w) = v.get_mut("warnings").and_then(Value::as_array_mut) {
+                    w.push(json!(note));
+                }
+            }
             io::report_saved(app, &path, &v);
             if !to_file {
                 app.ui.status.push_str(" (printing isn't available here: the job was saved as a PDF)");
@@ -594,10 +608,26 @@ pub fn run(app: &mut VectorcraftApp, p: &Value) -> Result<Value, String> {
         return Ok(v);
     }
     let data = v.as_object_mut().and_then(|o| o.remove("dataBase64"));
+    // The paper type, quality and colour mode (`settings.device`) go to the queue with the job.
+    let options = device_options(&mut v);
     let pdf = data.as_ref().and_then(Value::as_str).and_then(vectorcraft_format::base64_decode).ok_or("the print job has no data")?;
     let title = app.session.active().map(|d| d.title()).unwrap_or_default();
     let printer = s("printer").filter(|n| !n.is_empty());
     let service = app.services.print.as_mut().ok_or("no print service")?;
+    let (options, dropped): (Vec<_>, Vec<_>) = options.into_iter().partition(|(k, _)| !direct_pdf && service.applies_option(k));
+    if !dropped.is_empty() {
+        // Not passed on: those print with the printer's own settings, and the reply says so.
+        let note = if dropped.iter().any(|(k, _)| k == "print-color-mode") {
+            "the paper type, quality and colour mode are not sent from here: set them in the printer's own settings"
+        } else {
+            "the paper type and quality are not sent from here: set them in the printer's own settings"
+        };
+        if let Some(w) = v.get_mut("warnings").and_then(Value::as_array_mut) {
+            w.push(json!(note));
+        } else {
+            v["warnings"] = json!([note]);
+        }
+    }
     if let Some(submit) = service.shared_print() {
         let pending_printer = printer.clone();
         let label = format!("Printing {title}");
@@ -608,7 +638,7 @@ pub fn run(app: &mut VectorcraftApp, p: &Value) -> Result<Value, String> {
             label,
             None,
             move |_| {
-                submit(&PrintJob { printer: printer.as_deref(), title: &title, pdf: &pdf, paper: paper.as_deref(), direct_pdf })
+                submit(&PrintJob { printer: printer.as_deref(), title: &title, pdf: &pdf, paper: paper.as_deref(), direct_pdf, options: &options })
                     .map(|note| json!({ "note": note, "printer": printer }))
             },
             move |app, result| {
@@ -632,11 +662,23 @@ pub fn run(app: &mut VectorcraftApp, p: &Value) -> Result<Value, String> {
         }
         return Ok(v);
     }
-    let done = service.print(&PrintJob { printer: printer.as_deref(), title: &title, pdf: &pdf, paper: paper.as_deref(), direct_pdf })?;
+    let done =
+        service.print(&PrintJob { printer: printer.as_deref(), title: &title, pdf: &pdf, paper: paper.as_deref(), direct_pdf, options: &options })?;
     app.status(done);
     v["printer"] = json!(printer);
     v["printed"] = json!(true);
     Ok(v)
+}
+
+/// Takes `deviceOptions` (the IPP job attributes of `settings.device`) out of a `file.print` reply. Only the known
+/// attributes, with keyword values, are kept.
+fn device_options(reply: &mut Value) -> Vec<(String, String)> {
+    const KNOWN: [&str; 3] = ["media-type", "print-quality", "print-color-mode"];
+    let Some(Value::Object(map)) = reply.as_object_mut().and_then(|o| o.remove("deviceOptions")) else { return Vec::new() };
+    map.into_iter()
+        .filter(|(k, _)| KNOWN.contains(&k.as_str()))
+        .filter_map(|(k, v)| v.as_str().filter(|v| is_paper_keyword(v)).map(|v| (k, v.to_string())))
+        .collect()
 }
 
 /// Shows `failure` in the status bar and keeps the current hover notes or previously tracked script failures.

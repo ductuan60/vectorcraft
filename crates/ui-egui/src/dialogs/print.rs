@@ -39,11 +39,11 @@ use craft::ui::text::{LinkMode, LinkedFields, NumberField, SelectableText};
 use craft_geom::Rect as DRect;
 use serde_json::{Map, Value, json};
 use vectorcraft_color::cms::Intent;
-use vectorcraft_engine::cmd::print::PAPER;
+use vectorcraft_engine::cmd::print::{PAPER, paper_key};
 use vectorcraft_engine::cmd::printpresets::DEFAULT_PRESET;
 use vectorcraft_pdf::{
-    Choice, Emulsion, FontDownload, Media, Orientation, Origin, OutputMode, PrintArtboards, PrintImage, PrintLayers, PrintOverprints, PrintScaling,
-    PrintSettings,
+    Choice, DeviceColor, Emulsion, FontDownload, Media, MediaType, Orientation, Origin, OutputMode, PrintArtboards, PrintImage, PrintLayers,
+    PrintOverprints, PrintQuality, PrintScaling, PrintSettings,
 };
 
 use super::form;
@@ -126,6 +126,9 @@ struct Open {
     /// The printer discovery still running on a background job. The dialog takes its list once it has arrived, so
     /// PDF File stays available while the system's printers are looked up.
     discovery: Option<mpsc::Receiver<Vec<Printer>>>,
+    /// The key of the paper the settings were on last pass (`print::paper_key`; empty before the first pass): choosing
+    /// another loads the settings kept for it while Remember print settings for each paper size is on.
+    paper: String,
 }
 
 /// The document (uid, revision) and the settings a cached preview belongs to.
@@ -392,6 +395,7 @@ fn start(
         papers_pending,
         media,
         discovery,
+        paper: String::new(),
     });
     Ok(Value::Null)
 }
@@ -704,6 +708,30 @@ fn serve(app: &mut VectorcraftApp, ctx: &egui::Context, dialogs: &WindowDialogs,
     .flatten()
     {
         d.settings = s;
+    }
+    // Another paper chosen: the settings kept for it (`rememberPerPaper`) are loaded, the paper itself kept.
+    let paper = paper_key(&d.settings);
+    if paper != open.paper {
+        let first = open.paper.is_empty();
+        open.paper = paper.clone();
+        if !first
+            && d.settings["rememberPerPaper"].as_bool() == Some(true)
+            && let Some(kept) = app.session.prefs.print_paper_settings.get(&paper).cloned()
+            && let Ok(set) = serde_json::from_value::<PrintSettings>(kept)
+            && let Ok(new) = fields_of(&set)
+            && let Some(s) = on(dialogs, |p| {
+                for (k, v) in new.iter() {
+                    let k = k.to_string();
+                    if !PAPER.contains(&k.as_str()) {
+                        p.fields_mut().set(k, v.clone());
+                    }
+                }
+                settings_of(p)
+            })
+        {
+            d.settings = s;
+            announce(ctx, tl!("Loaded the print settings kept for this paper."), Politeness::Polite);
+        }
     }
     if open.mode == PrintMode::Print {
         let same = serde_json::from_value::<PrintSettings>(d.settings.clone())
@@ -1114,6 +1142,14 @@ fn sections(lists: &Lists, units: LengthUnits) -> Vec<PrintSection> {
         Param::new("media", tl!("Size:"), ParamKind::choice(media.into_iter().map(|(i, l)| (i, l.into())).collect(), None)),
         length("width", tl!("Width:"), units).enabled_when("media", "custom"),
         length("height", tl!("Height:"), units).enabled_when("media", "custom"),
+        // The three go to the print queue with the job, not into the PDF.
+        pick::<MediaType>("device.mediaType", tl!("Media Type:"))
+            .tooltip(tl!("Sent to the printer with the job; a PDF or PostScript file leaves them out.")),
+        pick::<PrintQuality>("device.quality", tl!("Print Quality:")),
+        pick::<DeviceColor>("device.color", tl!("Color Mode:")),
+        Param::section(tl!("Before Printing")),
+        flag("checkFonts", tl!("Check for missing fonts before printing")),
+        flag("rememberPerPaper", tl!("Remember print settings for each paper size")),
         Param::section(tl!("Orientation")),
         flag("autoRotate", tl!("Auto-Rotate (turn the paper to each artboard)")),
         pick::<Orientation>("orientation", tl!("Orientation:")).enabled_when("autoRotate", false),
@@ -1450,6 +1486,9 @@ pub(super) fn labelled(changed: &mut [Value]) {
             "output.emulsion" => label::<Emulsion>(id),
             "output.image" => label::<PrintImage>(id),
             "graphics.fonts" => label::<FontDownload>(id),
+            "device.mediaType" => label::<MediaType>(id),
+            "device.quality" => label::<PrintQuality>(id),
+            "device.color" => label::<DeviceColor>(id),
             "advanced.overprints" => label::<PrintOverprints>(id),
             "color.intent" => serde_json::from_value::<Intent>(c["value"].clone()).ok().map(intent_label),
             _ => None,

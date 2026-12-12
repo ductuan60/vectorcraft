@@ -83,8 +83,23 @@
 	3 x 3 Average	Trung bình 3 x 3
 	30° Angles	Góc 30°
 	3D and Materials	3D và vật liệu
+	Before Printing	Trước khi in
+	Cardstock	Giấy bìa cứng
+	Check for missing fonts before printing	Kiểm tra font bị thiếu trước khi in
+	Envelope	Phong bì
+	Glossy Photo Paper	Giấy ảnh bóng
+	High Quality	Chất lượng cao
+	High-Gloss Photo Paper	Giấy ảnh siêu bóng
+	Labels	Nhãn dán
+	Loaded the print settings kept for this paper.	Đã nạp cấu hình in đã lưu cho loại giấy này.
+	Matte Photo Paper	Giấy ảnh mờ (matte)
+	Media Type:	Loại giấy in:
+	Plain Paper	Giấy thường
 	Plane	Mặt phẳng
 	Extrude	Kéo dài
+	Print Quality:	Chất lượng in:
+	Printer Default	Mặc định của máy in
+	Remember print settings for each paper size	Lưu cấu hình in cho từng loại giấy
 	Revolve	Xoay tròn
 	Inflate	Phình
 	Select objects, then pick an object type to give them a 3D effect.	Chọn đối tượng, rồi chọn một kiểu đối tượng để tạo hiệu ứng 3D cho chúng.
@@ -98,6 +113,8 @@
 	:	:
 	< 1 sec	< 1 giây
 	<Opacity Mask>	<Mặt nạ độ mờ>
+	Semi-Gloss Photo Paper	Giấy ảnh bán bóng
+	Sent to the printer with the job; a PDF or PostScript file leaves them out.	Gửi tới máy in cùng lệnh in; tệp PDF hoặc PostScript không mang các tùy chọn này.
 	[Default] is protected: New… starts an editable copy.	[Mặc định] được bảo vệ: Mới… tạo một bản sao có thể chỉnh sửa.
 	[Normal Character Style]	[Kiểu ký tự thường]
 	[Normal Paragraph Style]	[Kiểu đoạn văn thường]

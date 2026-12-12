@@ -28,6 +28,10 @@ impl PrintService for SystemPrint {
     fn applies_paper(&self) -> bool {
         !cfg!(windows)
     }
+    fn applies_option(&self, key: &str) -> bool {
+        // CUPS takes them all as job options. Windows' print ticket carries the colour mode only.
+        !cfg!(windows) || key == "print-color-mode"
+    }
     fn turns_landscape(&self) -> bool {
         // macOS's `lp` doesn't turn a landscape page to the paper: it cuts it off on upright
         // paper. craft-print turns each sheet to its own orientation on Windows.
@@ -426,8 +430,21 @@ mod system {
     /// its physical sheet size and the queue's duplex default without printing copies twice. The driver's paper
     /// keyword goes to CUPS as `media`, so the queue feeds the paper the job was laid out for.
     pub(crate) fn settings(job: &PrintJob) -> craft::print::Job {
-        let options = job.paper.map(|paper| ("media".to_string(), paper.to_string())).into_iter().collect();
-        craft::print::Job { printer: job.printer.map(str::to_string), title: job.title.into(), options, ..Default::default() }
+        // The paper type and quality follow as IPP job attributes (`-o media-type=…`), which CUPS maps onto a PPD
+        // driver's own options. The colour mode goes through craft-print's colour request, which CUPS sends as
+        // `print-color-mode` and Windows puts in the print ticket.
+        let mut options: Vec<(String, String)> = job.paper.map(|paper| ("media".to_string(), paper.to_string())).into_iter().collect();
+        let mut color = None;
+        for (key, value) in job.options {
+            if key == "print-color-mode" {
+                color = Some(if value == "monochrome" { craft::print::OutputColor::Monochrome } else { craft::print::OutputColor::Color });
+            } else {
+                options.push((key.clone(), value.clone()));
+            }
+        }
+        let mut out = craft::print::Job { printer: job.printer.map(str::to_string), title: job.title.into(), options, ..Default::default() };
+        out.set_output_color(color);
+        out
     }
     #[cfg(windows)]
     pub(crate) fn setup_command(printer: Option<&str>, default_printer: Option<&str>) -> Command {
@@ -870,7 +887,7 @@ mod job_settings_tests {
     use vectorcraft_ui_egui::print::PrintJob;
 
     fn job(paper: Option<&str>) -> PrintJob<'_> {
-        PrintJob { printer: Some("Card"), title: "Badge", pdf: b"%PDF", paper, direct_pdf: false }
+        PrintJob { printer: Some("Card"), title: "Badge", pdf: b"%PDF", paper, direct_pdf: false, options: &[] }
     }
 
     #[test]
@@ -884,5 +901,17 @@ mod job_settings_tests {
     fn without_a_paper_the_queue_keeps_its_own() {
         let args = craft::print::lp_args(&settings(&job(None)));
         assert!(!args.iter().any(|a| a.starts_with("media=")), "{args:?}");
+    }
+
+    #[test]
+    fn gray_is_a_colour_request_and_the_paper_type_a_job_option() {
+        let options = [("media-type".to_string(), "photographic-matte".to_string()), ("print-color-mode".to_string(), "monochrome".to_string())];
+        let job = PrintJob { options: &options, ..job(None) };
+        let spooled = settings(&job);
+        // The colour request is what Windows' print ticket reads too.
+        assert_eq!(spooled.output_color(), Some(craft::print::OutputColor::Monochrome));
+        let args = craft::print::lp_args(&spooled);
+        assert!(args.windows(2).any(|w| w == ["-o", "media-type=photographic-matte"]), "{args:?}");
+        assert!(args.windows(2).any(|w| w == ["-o", "print-color-mode=monochrome"]), "{args:?}");
     }
 }

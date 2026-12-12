@@ -1,0 +1,48 @@
+# Builds a portable Windows x64 VectorCraft with the print options (Media Type, Print Quality, Color Mode, missing-font
+# check, settings per paper) and publishes it as the `windows-print-build` release of this repository.
+name: Windows print build
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [print-options]
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust toolchain (rust-toolchain.toml)
+        run: rustup show
+      - name: Build
+        env:
+          # Static CRT, as packaging/windows/package.ps1 builds: no Visual C++ redistributable needed.
+          RUSTFLAGS: -C target-feature=+crt-static
+        run: cargo build --release --locked -p vectorcraft --target x86_64-pc-windows-msvc
+      - name: Portable zip
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist/VectorCraft | Out-Null
+          Copy-Item target/x86_64-pc-windows-msvc/release/vectorcraft.exe dist/VectorCraft/
+          Copy-Item packaging/windows/portable.txt dist/VectorCraft/
+          Compress-Archive -Path dist/VectorCraft -DestinationPath dist/vectorcraft-windows-x64-portable.zip -Force
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vectorcraft-windows-x64-portable
+          path: dist/vectorcraft-windows-x64-portable.zip
+      - name: Publish the release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view windows-print-build --repo $env:GITHUB_REPOSITORY *> $null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create windows-print-build --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --prerelease `
+              --title "VectorCraft for Windows (print options)" `
+              --notes "Portable Windows x64 build with Media Type, Print Quality, Color Mode, the missing-font check and print settings per paper. Unzip and run vectorcraft.exe."
+          }
+          gh release upload windows-print-build dist/vectorcraft-windows-x64-portable.zip --repo $env:GITHUB_REPOSITORY --clobber

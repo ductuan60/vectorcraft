@@ -314,6 +314,81 @@ choice! {
     } default Subset
 }
 
+choice! {
+    /// The paper loaded in the printer, which the driver picks its ink and feed for (IPP `media-type`, PWG 5101.1
+    /// keywords). `auto` leaves it to the printer's own setting.
+    MediaType {
+        Auto = "auto", "Printer Default";
+        Plain = "stationery", "Plain Paper";
+        Matte = "photographic-matte", "Matte Photo Paper";
+        SemiGloss = "photographic-semi-gloss", "Semi-Gloss Photo Paper";
+        Glossy = "photographic-glossy", "Glossy Photo Paper";
+        HighGloss = "photographic-high-gloss", "High-Gloss Photo Paper";
+        Cardstock = "cardstock", "Cardstock";
+        Labels = "labels", "Labels";
+        Envelope = "envelope", "Envelope";
+        Transparency = "transparency", "Transparency";
+    } default Auto
+}
+
+choice! {
+    /// The quality the printer prints at (IPP `print-quality`). `auto` leaves it to the printer.
+    PrintQuality {
+        Auto = "auto", "Printer Default";
+        Draft = "draft", "Draft";
+        Normal = "normal", "Normal";
+        High = "high", "High Quality";
+    } default Auto
+}
+
+choice! {
+    /// Whether the printer prints in colour or in gray (IPP `print-color-mode`). `auto` leaves it to the printer.
+    DeviceColor {
+        Auto = "auto", "Printer Default";
+        Color = "color", "Color";
+        Grayscale = "grayscale", "Grayscale";
+    } default Auto
+}
+
+/// What the print queue is asked for besides the pages: the paper loaded, the quality, colour or gray. They go to
+/// the queue with the job as IPP job attributes; a PDF or PostScript file leaves them out.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct PrintDevice {
+    pub media_type: MediaType,
+    pub quality: PrintQuality,
+    pub color: DeviceColor,
+}
+
+impl PrintDevice {
+    /// The IPP job attributes (keyword, value) these ask the queue for; none for what is left to the printer.
+    pub fn ipp_options(&self) -> Vec<(&'static str, &'static str)> {
+        let mut out = Vec::new();
+        if self.media_type != MediaType::Auto {
+            out.push(("media-type", self.media_type.id()));
+        }
+        // RFC 8011 §5.2.13: 3 draft, 4 normal, 5 high.
+        let quality = match self.quality {
+            PrintQuality::Auto => None,
+            PrintQuality::Draft => Some("3"),
+            PrintQuality::Normal => Some("4"),
+            PrintQuality::High => Some("5"),
+        };
+        if let Some(q) = quality {
+            out.push(("print-quality", q));
+        }
+        let color = match self.color {
+            DeviceColor::Auto => None,
+            DeviceColor::Color => Some("color"),
+            DeviceColor::Grayscale => Some("monochrome"),
+        };
+        if let Some(c) = color {
+            out.push(("print-color-mode", c));
+        }
+        out
+    }
+}
+
 /// File → Print settings (the dialog's sections; what [`vectorcraft_doc::Document::print_setup`]
 /// stores).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -366,6 +441,14 @@ pub struct PrintSettings {
     pub tile_origin: TileOrigin,
     // Advanced.
     pub advanced: PrintAdvanced,
+    // Printer.
+    /// The paper type, quality and colour mode the print queue is asked for.
+    pub device: PrintDevice,
+    /// Refuse to print while type that prints is missing its font (it would print in a fallback font).
+    pub check_fonts: bool,
+    /// `print.setup` also keeps these settings in the preferences for their paper, and the Print dialog loads them
+    /// again when that paper is chosen.
+    pub remember_per_paper: bool,
 }
 
 impl Default for PrintSettings {
@@ -400,6 +483,9 @@ impl Default for PrintSettings {
             color: PrintColor::default(),
             tile_origin: TileOrigin::default(),
             advanced: PrintAdvanced::default(),
+            device: PrintDevice::default(),
+            check_fonts: false,
+            remember_per_paper: false,
         }
     }
 }

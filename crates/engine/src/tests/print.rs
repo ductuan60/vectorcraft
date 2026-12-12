@@ -409,3 +409,27 @@ fn a_spot_ink_converted_to_process_is_saved_and_listed_without_a_plate() {
     assert_eq!(pv["documentInks"][4]["convertToProcess"], json!(true));
     assert_eq!(pv["documentInks"][0].get("convertToProcess"), None, "written only when on");
 }
+
+#[test]
+fn settings_kept_per_paper_come_back_for_that_paper_only() {
+    let (mut s, _) = session();
+    s.execute("print.setup", &json!({"settings": {"media": "a4", "copies": 4, "rememberPerPaper": true}})).unwrap();
+    s.execute("print.setup", &json!({"settings": {"media": "a5", "copies": 2, "rememberPerPaper": false}})).unwrap();
+    let a4 = s.execute("print.setup", &json!({"paper": {"media": "A4"}})).unwrap();
+    assert_eq!(a4["settings"]["copies"], 4, "the A4 settings are kept, read by label too");
+    let a5 = s.execute("print.setup", &json!({"paper": {"media": "a5"}})).unwrap();
+    assert!(a5["settings"].is_null(), "nothing is kept while rememberPerPaper is off");
+    assert!(s.execute("print.setup", &json!({"paper": "a4"})).is_err(), "a paper is an object");
+}
+
+#[test]
+fn the_device_options_go_with_a_pdf_job_only_when_asked_for() {
+    let (mut s, _) = session();
+    let (_, plain) = print(&mut s, json!({}));
+    assert!(plain.get("deviceOptions").is_none(), "nothing is asked of the printer by default");
+    let (_, v) = print(&mut s, json!({"settings": {"device": {"mediaType": "photographic-matte", "quality": "high", "color": "grayscale"}}}));
+    let asked = &v["deviceOptions"];
+    assert_eq!(asked["media-type"], "photographic-matte");
+    assert!(asked.get("print-quality").is_some() && asked.get("print-color-mode").is_some());
+    assert!(s.execute("file.print", &json!({"settings": {"device": {"quality": "best"}}})).is_err(), "an unknown quality is refused");
+}
