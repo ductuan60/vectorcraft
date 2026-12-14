@@ -1,0 +1,40 @@
+# Builds VectorCraft for macOS (Apple silicon and Intel) with the print options through packaging/macos/package.sh,
+# and publishes the .dmg as the `macos-print-build` release of this repository. Ad-hoc signed and not notarized
+# (no signing secrets), so macOS asks before opening it the first time.
+name: macOS print build
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [print-options]
+
+permissions:
+  contents: write
+
+jobs:
+  macos:
+    runs-on: macos-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Rust toolchain (rust-toolchain.toml)
+        run: |
+          rustup show
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      - name: Build and package
+        env:
+          DIST: ${{ github.workspace }}/dist
+        run: bash packaging/macos/package.sh --arch universal
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: vectorcraft-macos-universal
+          path: dist/*.dmg
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view macos-print-build --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
+            gh release create macos-print-build --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
+              --title "VectorCraft for macOS (print options)" \
+              --notes "Universal (Apple silicon and Intel) build with the print options and Convert to Outlines on opening. Not notarized: on the first launch allow it in System Settings, Privacy & Security, Open Anyway."
+          gh release upload macos-print-build dist/*.dmg --repo "$GITHUB_REPOSITORY" --clobber

@@ -734,6 +734,7 @@ pub(super) const ALLOWED: &[&str] = &[
     "type.opticalMarginAlignment",
     "type.orientation.horizontal",
     "type.orientation.vertical",
+    "type.outlineAllText",
     "type.pathCenter.bottom",
     "type.pathCenter.top",
     "type.pathOptions",

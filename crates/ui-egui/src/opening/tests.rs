@@ -486,6 +486,8 @@ fn a_file_read_off_the_ui_thread_has_its_links_and_type_as_one_read_at_once() {
         let (at_once, question) = (app.session.doc().unwrap().doc.clone(), asked(&app));
         assert!(question.as_ref().and_then(|(_, f)| f.as_ref()).is_some_and(|f| f["missing"][0]["name"] == "gone.png"), "{update}: {question:?}");
         let open = open_dialogs(&app).pop().map(|d| d.id).expect("the links question is open");
+        // The first copy's question about its live text would otherwise come up over the second's.
+        app.ui.pending_fonts.clear();
         cancel_dialog(&mut app, open);
         start(&mut app, &path, bytes.clone());
         open_ready(&mut app);

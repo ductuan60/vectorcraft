@@ -46,6 +46,15 @@ pub fn specs() -> Vec<CommandSpec> {
             create_outlines
         ),
         cmd!(
+            "type.outlineAllText",
+            "Convert All Text to Outlines",
+            ["Type"],
+            None,
+            "{} Create Outlines on every text object in the document, whether selected, locked or hidden (type in symbols and patterns stays editable), then deselect → {ids, missingFonts: [{family, style}] (their text was outlined in a substitute font)}",
+            has_text,
+            outline_all_text
+        ),
+        cmd!(
             "type.scaleTextAttributes",
             "Scale Text Attributes",
             ["Type"],
@@ -601,6 +610,34 @@ pub fn can_create_outlines(s: &Session) -> bool {
         .any(|node| node.try_walk(&mut |child| if matches!(child.kind, NodeKind::Text(_)) { Break(()) } else { Continue(()) }).is_break())
 }
 
+/// Every text object in the document's layers.
+fn all_text_ids(d: &Document) -> Vec<NodeId> {
+    let roots: Vec<NodeId> = d.layers.iter().map(|l| l.id).collect();
+    text_ids(d, &roots)
+}
+
+/// Whether the document has live text.
+pub fn has_live_text(d: &Document) -> bool {
+    !all_text_ids(d).is_empty()
+}
+
+fn has_text(s: &Session) -> std::result::Result<(), String> {
+    let st = s.active().ok_or("no document open")?;
+    if has_live_text(&st.doc) { Ok(()) } else { Err("the document has no live text".into()) }
+}
+
+fn outline_all_text(s: &mut Session, _: &Value) -> Result<Value> {
+    const C: &str = "type.outlineAllText";
+    let st = s.active().ok_or_else(|| bad(C, "no document open"))?;
+    let roots = all_text_ids(&st.doc);
+    if roots.is_empty() {
+        return Err(bad(C, "the document has no live text"));
+    }
+    let missing: Vec<Value> = super::fontfiles::missing_fonts(&st.doc).into_iter().map(|f| json!({ "family": f.family, "style": f.style })).collect();
+    let ids = outline(s, roots, false)?;
+    Ok(json!({ "ids": ids.iter().map(|i| i.0).collect::<Vec<_>>(), "missingFonts": missing }))
+}
+
 /// Text objects among `ids` and their descendants.
 fn text_ids(d: &Document, ids: &[NodeId]) -> Vec<NodeId> {
     text_ids_where(d, ids, |_| true)
@@ -689,7 +726,13 @@ fn type_piece(d: &mut Document, t: &TextObject, bounds: kurbo::Rect, run: usize,
 
 fn create_outlines(s: &mut Session, _: &Value) -> Result<Value> {
     let roots = selected_roots(s)?;
-    let ids = s.edit("Create Outlines", |d, sel| {
+    let ids = outline(s, roots, true)?;
+    Ok(json!({ "ids": ids.iter().map(|i| i.0).collect::<Vec<_>>() }))
+}
+
+/// Create Outlines on the text in `roots`; the new groups, which `select` leaves selected (else nothing is).
+fn outline(s: &mut Session, roots: Vec<NodeId>, select: bool) -> Result<Vec<NodeId>> {
+    s.edit("Create Outlines", |d, sel| {
         let texts = text_ids(d, &roots);
         if texts.is_empty() {
             return Err(EngineError::Other("Create Outlines: select text objects".into()));
@@ -809,10 +852,9 @@ fn create_outlines(s: &mut Session, _: &Value) -> Result<Value> {
         // Outlined frames of threaded text leave their threads with the text they show.
         super::threads::leave_threads(d, &threaded);
         super::graph::keep_placed(d, &graphs);
-        sel.set(new_sel);
+        sel.set(if select { new_sel } else { vec![] });
         Ok(out)
-    })?;
-    Ok(json!({ "ids": ids.iter().map(|i| i.0).collect::<Vec<_>>() }))
+    })
 }
 
 /// [`Session::edit`] for a type command that may set what the type already has: `f` runs on a
@@ -1708,6 +1750,23 @@ mod ruby_tests {
         // Setting all the text drops the old ruby (it isn't the same text any more).
         s.execute("text.setText", &json!({"id": id, "text": "新しい"})).unwrap();
         assert!(text_of(&s, id).ruby.is_empty());
+    }
+
+    #[test]
+    fn outlining_all_text_reaches_unselected_and_locked_type_and_undoes() {
+        let (mut s, id) = session_with_text();
+        s.execute("text.create", &json!({"x": 10, "y": 90, "text": "Second", "font": "No Such Font Family"})).unwrap();
+        s.execute("object.lock", &json!({})).unwrap();
+        s.execute("select.none", &json!({})).unwrap();
+        let r = s.execute("type.outlineAllText", &json!({})).unwrap();
+        assert_eq!(r["ids"].as_array().unwrap().len(), 2, "{r}");
+        assert_eq!(r["missingFonts"][0]["family"], "No Such Font Family");
+        assert!(!has_live_text(&s.doc().unwrap().doc));
+        assert!(s.doc().unwrap().selection.objects.is_empty());
+        assert!(s.execute("type.outlineAllText", &json!({})).is_err(), "nothing left to convert");
+        s.execute("edit.undo", &json!({})).unwrap();
+        assert!(s.doc().unwrap().doc.node(NodeId(id)).is_some());
+        assert!(has_live_text(&s.doc().unwrap().doc));
     }
 
     /// Create Outlines keeps the ruby: one path per inked glyph of the base text and of the

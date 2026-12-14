@@ -86,10 +86,15 @@
 	Before Printing	Trước khi in
 	Cardstock	Giấy bìa cứng
 	Check for missing fonts before printing	Kiểm tra font bị thiếu trước khi in
+	Convert to Outlines	Chuyển thành đường cong
+	Converting it locks its look, so it prints the same without the fonts. You can undo it.	Chuyển đổi sẽ khóa hình dạng chữ, nên in ra giống hệt mà không cần phông chữ. Bạn có thể hoàn tác.
+	Converting to outlines now keeps the substitute font's shapes, not the missing font's.	Nếu chuyển bây giờ, chữ sẽ giữ hình của phông thay thế, không phải phông bị thiếu.
+	Editable Text	Chữ còn chỉnh sửa được
 	Envelope	Phong bì
 	Glossy Photo Paper	Giấy ảnh bóng
 	High Quality	Chất lượng cao
 	High-Gloss Photo Paper	Giấy ảnh siêu bóng
+	Keep Text	Giữ nguyên chữ
 	Labels	Nhãn dán
 	Loaded the print settings kept for this paper.	Đã nạp cấu hình in đã lưu cho loại giấy này.
 	Matte Photo Paper	Giấy ảnh mờ (matte)
@@ -102,6 +107,7 @@
 	Remember print settings for each paper size	Lưu cấu hình in cho từng loại giấy
 	Revolve	Xoay tròn
 	Inflate	Phình
+	Search Online	Tìm trên mạng
 	Select objects, then pick an object type to give them a 3D effect.	Chọn đối tượng, rồi chọn một kiểu đối tượng để tạo hiệu ứng 3D cho chúng.
 	3D Ribbon	Dải 3D
 	45° Angles	Góc 45°
@@ -115,6 +121,7 @@
 	<Opacity Mask>	<Mặt nạ độ mờ>
 	Semi-Gloss Photo Paper	Giấy ảnh bán bóng
 	Sent to the printer with the job; a PDF or PostScript file leaves them out.	Gửi tới máy in cùng lệnh in; tệp PDF hoặc PostScript không mang các tùy chọn này.
+	This document has text that isn't converted to outlines.	Tài liệu này có chữ chưa chuyển thành đường cong.
 	[Default] is protected: New… starts an editable copy.	[Mặc định] được bảo vệ: Mới… tạo một bản sao có thể chỉnh sửa.
 	[Normal Character Style]	[Kiểu ký tự thường]
 	[Normal Paragraph Style]	[Kiểu đoạn văn thường]
@@ -450,6 +457,7 @@ font-technology	Variable	Biến thiên
 	Options of Selected Object…	Tùy chọn của đối tượng đã chọn…
 	Options of Selected Object	Tùy chọn của đối tượng đã chọn
 @msg	no path painted with a brush is selected	chưa chọn đường được vẽ bằng cọ
+@msg	the document has no live text	tài liệu không có chữ chưa chuyển đổi
 @msg	the selected paths are painted with brushes of different types	các đường đã chọn được vẽ bằng các loại cọ khác nhau
 @msg	give `params` or `reset`, not both	chỉ cung cấp `params` hoặc `reset`, không cả hai
 @msg	a bristle brush has no options of its own on a path	cọ lông không có tùy chọn riêng trên một đường
@@ -5172,6 +5180,7 @@ mark-style	Japanese	Kiểu Nhật
 @plural	{n} folder or file couldn't be read|{n} folders or files couldn't be read	{n} thư mục hoặc tệp không thể đọc được
 @plural	{n} folder skipped, such as another app's or the system's folder or a hidden one|{n} folders skipped, such as other apps' and the system's folders and hidden ones	Đã bỏ qua {n} thư mục, chẳng hạn thư mục của ứng dụng khác, thư mục hệ thống và thư mục ẩn
 @plural	{n} linked file not found|{n} linked files not found	Không tìm thấy {n} tệp liên kết
+@msgplural	Converted {n} text object to outlines|Converted {n} text objects to outlines	Đã chuyển {n} đối tượng chữ thành đường cong
 @msgplural	{n} linked file not found|{n} linked files not found	Không tìm thấy {n} tệp liên kết
 @msg	fonts not copied: {fonts}	phông chữ chưa được sao chép: {fonts}
 @msgplural	({n} linked file not found)|({n} linked files not found)	(Không tìm thấy {n} tệp liên kết)

@@ -1,3 +1,8 @@
+//! What a document opened with live text asks: Convert to Outlines (`type.outlineAllText`), so it
+//! prints without its fonts, or keep the text editable. When fonts are missing it is the Missing
+//! Fonts dialog, with Search Online for each, and a warning that outlining keeps the substitute
+//! font's shapes. A document with live text and every font available is asked only on opening.
+//!
 //! The fonts a document opened without (`text.missingFonts`), listed once the missing linked file
 //! questions are answered, one document at a time ([`open_next`]), with Find Fonts (Type › Find Font
 //! on the first of them, to replace it) and Close. Neither brings the dialog back for that open.
@@ -12,8 +17,9 @@
 //! `search` (the search's `id`), `folder`, `found` (`text.findFontFiles`'s `fonts`, with the files
 //! found), `searched`, `skipped`, `unreadable`, `stopped`, `error`, `chosen` (the files to add; a
 //! font's first file is chosen when it is found), `searchFolder` (set it and confirm to search that
-//! folder) and `discard` (set it and confirm for Find Fonts; confirming without either adds the
-//! chosen files).
+//! folder), `discard` (set it and confirm for Find Fonts) and `outline` (set it and confirm to
+//! convert all text to outlines; confirming without any of these adds the chosen files, or with no
+//! font missing converts the text).
 //!
 //! The dialog has no app, so what needs one (a search, Find Font, adding the files) is the answer
 //! it finishes with; [`open_next`] runs it, and opens the dialog again when it stays open.
@@ -33,6 +39,7 @@ use craft::ui::runtime::env::Label;
 use craft::ui::sections::{DialogRole, FooterButton};
 use egui::{Context, Ui};
 use serde_json::{Map, Value, json};
+use vectorcraft_engine::cmd::fileio::TEXT_DOCUMENT_EXTS;
 
 use crate::VectorcraftApp;
 use crate::caches::{FontsKey, MissingFontsCache};
@@ -73,6 +80,8 @@ struct State {
     search_folder: String,
     /// Automation asked for Find Fonts.
     discard: bool,
+    /// Automation asked to convert all text to outlines.
+    outline: bool,
 }
 
 impl State {
@@ -88,6 +97,7 @@ impl State {
             status: Map::new(),
             search_folder: String::new(),
             discard: false,
+            outline: false,
         }
     }
 
@@ -127,16 +137,20 @@ impl State {
         if self.discard {
             f["discard"] = json!(true);
         }
+        if self.outline {
+            f["outline"] = json!(true);
+        }
         f
     }
 
-    /// Set the field automation names: `searchFolder`, `discard` or `chosen`; the others are read only.
+    /// Set the field automation names: `searchFolder`, `discard`, `outline` or `chosen`; the others are read only.
     fn set(&mut self, field: &str, value: Value) -> Result<(), String> {
         match (field, &value) {
             ("searchFolder", Value::String(folder)) => self.search_folder = folder.clone(),
             ("discard", Value::Bool(on)) => self.discard = *on,
+            ("outline", Value::Bool(on)) => self.outline = *on,
             ("chosen", Value::Array(files)) => self.chosen = files.clone(),
-            ("searchFolder" | "discard" | "chosen", _) => return Err(FieldRefusal::Rejects(&value).message(field)),
+            ("searchFolder" | "discard" | "outline" | "chosen", _) => return Err(FieldRefusal::Rejects(&value).message(field)),
             _ if self.json().get(field).is_some() => return Err(FieldRefusal::ReadOnly.message(field)),
             _ => return Err(FieldRefusal::Unknown.message(field)),
         }
@@ -157,6 +171,10 @@ enum Act {
     Stop,
     /// Ask for a folder to search: the dialog closes, and comes back searching it.
     Pick,
+    /// Convert all text to outlines; the dialog closes.
+    Outline,
+    /// Search the web for the missing font of this row, and stay open.
+    Web(usize),
 }
 
 /// How the dialog finished: what to do, and the state to open the dialog again with.
@@ -193,7 +211,9 @@ impl StackDialog for MissingFontsDialog {
     /// that folder, and stay open; else Add Fonts, which needs chosen files.
     fn confirm(&mut self, _: &Context) -> Option<Answer> {
         let state = &self.state;
-        let act = if state.discard {
+        let act = if state.outline || state.fonts.is_empty() {
+            Act::Outline
+        } else if state.discard {
             Act::Find
         } else if !state.search_folder.is_empty() {
             Act::Search
@@ -222,18 +242,41 @@ impl StackDialog for MissingFontsDialog {
         let mut act = None;
         let MissingFontsDialog { state, .. } = &mut *self;
         let State { fonts, next, found, chosen, can_pick, search_folder, .. } = state;
-        let shown = FormDialog::new(tl!("Missing Fonts"), Bind::bound(chosen))
-            .ok_label(tl!("Add Fonts"))
-            .cancel_label(tl!("Close"))
-            .ok_enabled(can_add)
-            .extra_buttons([FooterButton::new(tl!("Find Fonts"), DialogRole::Other).stays_open(true)])
+        // With every font available, the only question is whether to outline the text.
+        let complete = fonts.is_empty();
+        let (title, ok, cancel, ok_enabled) = if complete {
+            (tl!("Editable Text"), tl!("Convert to Outlines"), tl!("Keep Text"), true)
+        } else {
+            (tl!("Missing Fonts"), tl!("Add Fonts"), tl!("Close"), can_add)
+        };
+        let extra = (!complete).then(|| {
+            [
+                FooterButton::new(tl!("Find Fonts"), DialogRole::Other).stays_open(true),
+                FooterButton::new(tl!("Convert to Outlines"), DialogRole::Other).stays_open(true),
+            ]
+        });
+        let shown = FormDialog::new(title, Bind::bound(chosen))
+            .ok_label(ok)
+            .cancel_label(cancel)
+            .ok_enabled(ok_enabled)
+            .extra_buttons(extra.into_iter().flatten())
             .show(ui, |ui, _, chosen| {
                 Stack::new().show(ui, |ui, _| {
+                    if complete {
+                        Text::new(tl!("This document has text that isn't converted to outlines.")).show(ui);
+                        Text::new(tl!("Converting it locks its look, so it prints the same without the fonts. You can undo it."))
+                            .shade(Shade::Muted)
+                            .show(ui);
+                        return;
+                    }
                     Text::new(tl!("These fonts aren't available. Their text shows in another font.")).shade(Shade::Muted).show(ui);
-                    for f in fonts.iter() {
+                    for (row, f) in fonts.iter().enumerate() {
                         let (note, tone) = crate::find_font::font_note(f);
                         let name = format!("{} {}{note}", f["family"].as_str().unwrap_or_default(), f["style"].as_str().unwrap_or_default());
                         Text::new(name).tone(tone).show(ui);
+                        if clicked(&Button::new(tl!("Search Online")).id_salt(("web", row)).show(ui)) {
+                            act = Some(Act::Web(row));
+                        }
                         let files = files_for(found, f);
                         for file in files {
                             let path = file.as_str().unwrap_or_default();
@@ -271,6 +314,9 @@ impl StackDialog for MissingFontsDialog {
                             act = Some(Act::Stop);
                         }
                     });
+                    Text::new(tl!("Converting to outlines now keeps the substitute font's shapes, not the missing font's."))
+                        .shade(Shade::Muted)
+                        .show(ui);
                     for line in &lines {
                         Text::new(line.clone()).shade(Shade::Muted).show(ui);
                     }
@@ -285,11 +331,14 @@ impl StackDialog for MissingFontsDialog {
                 });
                 true
             });
-        // Footer buttons: OK is Add Fonts; the extra button follows Reset/Cancel.
+        // Footer buttons: OK is Add Fonts (Convert to Outlines when none is missing); the extra
+        // buttons follow Reset/Cancel, from 2.
         if shown.accepted.is_some() {
-            act = Some(Act::Add);
+            act = Some(if self.state.fonts.is_empty() { Act::Outline } else { Act::Add });
         } else if shown.picked == Some(2) {
             act = Some(Act::Find);
+        } else if shown.picked == Some(3) {
+            act = Some(Act::Outline);
         }
         let closed = act.is_none() && shown.closed.is_some();
         match act {
@@ -330,12 +379,32 @@ fn after_open_for(app: &mut VectorcraftApp, r: &Value, web: bool) {
 /// Whether an opened document's Missing Fonts dialog waits for the frame's pump to open it.
 pub(crate) fn waiting(app: &mut VectorcraftApp) -> bool {
     let queued = app.ui.pending_fonts.clone();
-    queued.into_iter().any(|uid| missing_rows(app, uid).is_some_and(|fonts| !fonts.is_empty()))
+    queued.into_iter().any(|uid| missing_rows(app, uid).is_some_and(|fonts| !fonts.is_empty()) || live_text(app, uid))
+}
+
+/// Whether the document `uid` is asked about its live text: not one made of a text, RTF or Word
+/// file, which opens to be edited.
+fn live_text(app: &VectorcraftApp, uid: u64) -> bool {
+    app.session.documents().iter().find(|d| d.uid == uid).is_some_and(|d| {
+        let title = d.title();
+        let from_text = std::path::Path::new(&title)
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| TEXT_DOCUMENT_EXTS.iter().any(|t| e.eq_ignore_ascii_case(t)));
+        !from_text && vectorcraft_engine::has_live_text(&d.doc)
+    })
 }
 
 /// The Missing Fonts dialog of the open document `uid`, when fonts it uses aren't available.
 fn dialog_for(app: &mut VectorcraftApp, uid: u64) -> Option<MissingFontsDialog> {
-    let fonts = missing_rows(app, uid).filter(|f| !f.is_empty())?;
+    missing_rows(app, uid).filter(|f| !f.is_empty())?;
+    dialog_on_open(app, uid)
+}
+
+/// [`dialog_for`], or for a document that misses no font but has live text, the question whether to
+/// convert it to outlines.
+fn dialog_on_open(app: &mut VectorcraftApp, uid: u64) -> Option<MissingFontsDialog> {
+    let fonts = missing_rows(app, uid).filter(|f| !f.is_empty() || live_text(app, uid))?;
     let st = app.session.documents().iter().find(|d| d.uid == uid)?;
     let next = vectorcraft_engine::cmd::fontfiles::fonts_next_to_document(st, app.session.search_rules.as_ref()).unwrap_or_default();
     Some(MissingFontsDialog::new(State::new(uid, fonts, next, file_asks::can(app, PickKind::Folder))))
@@ -380,7 +449,7 @@ pub(crate) fn open_next(app: &mut VectorcraftApp) {
     stop_when_closed(app);
     while !app.dialog_has_keys() && !app.ui.pending_fonts.is_empty() {
         let uid = app.ui.pending_fonts.remove(0);
-        let Some(dialog) = dialog_for(app, uid) else { continue };
+        let Some(dialog) = dialog_on_open(app, uid) else { continue };
         let Some(dialogs) = app.dialogs() else { return };
         // One dialog at a time: a document that asks while another's is open waits its turn.
         if dialogs.with(|h| h.open_unless_open(dialog).is_err()) {
@@ -398,9 +467,15 @@ pub(crate) fn open_next(app: &mut VectorcraftApp) {
 fn settle(app: &mut VectorcraftApp, Answer { act, mut state }: Answer) {
     let search_folder = std::mem::take(&mut state.search_folder);
     state.discard = false;
+    state.outline = false;
     let done = match act {
         Act::Add => add_fonts(app, &state.chosen).map(|_| false),
         Act::Find => find_fonts(app, state.uid).map(|()| false),
+        Act::Outline => outline_text(app, state.uid).map(|()| false),
+        Act::Web(row) => {
+            search_web(app, &state.fonts, row);
+            Ok(true)
+        }
         // The folder is searched once: one that doesn't start leaves the dialog without it.
         Act::Search => start_search(app, &mut state, &search_folder).map(|()| true),
         // The app asks for the folder, as Type › Find Font's Find in Folder… does; the dialog comes back
@@ -604,6 +679,28 @@ fn find_fonts(app: &mut VectorcraftApp, uid: u64) -> Result<(), String> {
     app.run("document.activate", json!({ "index": index }))?;
     crate::find_font::open_on_missing(app);
     Ok(())
+}
+
+/// Convert to Outlines: all text of the document `uid`, which may be another tab than the active one.
+fn outline_text(app: &mut VectorcraftApp, uid: u64) -> Result<(), String> {
+    let index = app.session.documents().iter().position(|doc| doc.uid == uid).ok_or("that document is no longer open")?;
+    app.run("document.activate", json!({ "index": index }))?;
+    let r = app.run("type.outlineAllText", json!({}))?;
+    let n = r["ids"].as_array().map_or(0, Vec::len);
+    app.status(crate::i18n::msg_n(n as u64, "Converted {n} text object to outlines", "Converted {n} text objects to outlines", &[]));
+    Ok(())
+}
+
+/// Search Online: a web search for the files of the missing font of row `row`.
+fn search_web(app: &mut VectorcraftApp, fonts: &[Value], row: usize) {
+    let Some(f) = fonts.get(row) else { return };
+    let query = format!("{} {} font download", f["family"].as_str().unwrap_or_default(), f["style"].as_str().unwrap_or_default());
+    app.open_url(&format!("https://duckduckgo.com/?q={}", percent_encode(&query)));
+}
+
+/// `text` as a URL query value.
+fn percent_encode(text: &str) -> String {
+    text.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
 }
 
 /// Add Fonts: copy the chosen files into VectorCraft's Fonts folder.

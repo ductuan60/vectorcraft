@@ -146,6 +146,26 @@ fn open(app: &mut VectorcraftApp, path: &Path) {
 const WAIT: Duration = Duration::from_secs(30);
 
 #[test]
+fn a_document_with_live_text_offers_to_outline_it() {
+    let root = folder("outline");
+    for font in ["Source Sans 3", "No Such Font Family"] {
+        let mut app = app_for(&root);
+        let doc = root.join(format!("{font}.vectorcraft"));
+        save_doc(&mut app, &doc, font, false);
+        open(&mut app, &doc);
+        pump(&mut app);
+        assert!(is_open::<MissingFontsDialog>(&app), "{font}");
+        // Missing fonts keep Add Fonts as OK: outlining is asked for by name.
+        if font.starts_with("No Such") {
+            set_field(&app, "outline", json!(true)).unwrap();
+        }
+        assert!(answer_ok(&mut app), "{font}");
+        assert!(!is_open::<MissingFontsDialog>(&app));
+        assert!(!vectorcraft_engine::has_live_text(&app.session.active().unwrap().doc), "{font}");
+    }
+}
+
+#[test]
 fn missing_fonts_are_asked_about_after_the_missing_links() {
     let root = folder("after-links");
     let mut app = app_for(&root);
@@ -397,9 +417,9 @@ fn the_question_comes_back_after_a_dialog_that_took_its_place() {
 }
 
 /// Type in a CSS generic family (`sans-serif`, the default font of SVG files from some editors)
-/// opens without the question.
+/// isn't listed as missing: the question is only whether to outline it.
 #[test]
-fn generic_families_are_not_asked_about() {
+fn generic_families_are_not_listed_as_missing() {
     let root = folder("generic");
     let mut app = app_for(&root);
     let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><text x="10" y="40" font-family="sans-serif">A</text></svg>"#;
@@ -407,7 +427,7 @@ fn generic_families_are_not_asked_about() {
     let listed = app.session.execute("text.fonts", &json!({})).unwrap();
     assert!(listed.as_array().unwrap().iter().any(|f| f["family"] == "sans-serif"), "{listed}");
     pump(&mut app);
-    assert!(!app.any_dialog_open() && !is_open::<MissingFontsDialog>(&app) && app.ui.pending_fonts.is_empty());
+    assert_eq!(fields(&app).expect("the text is still live")["fonts"], json!([]));
 }
 
 /// A `searchFolder` whose search doesn't start is dropped from the dialog: OK doesn't try it
